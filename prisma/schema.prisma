@@ -1,0 +1,183 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ────────────────────────────────────────────
+
+enum Role {
+  PLAYER
+  TEAM_CAPTAIN
+  ADMIN
+}
+
+enum TournamentType {
+  SINGLE_ELIMINATION
+  DOUBLE_ELIMINATION
+  ROUND_ROBIN
+  GROUP_KNOCKOUT
+}
+
+enum TournamentStatus {
+  DRAFT
+  REGISTRATION
+  LIVE
+  COMPLETED
+}
+
+enum MatchStatus {
+  SCHEDULED
+  PLAYED
+  DISPUTED
+  COMPLETED
+}
+
+// ─── Models ───────────────────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  gamertag     String   @unique
+  name         String?
+  passwordHash String
+  avatar       String?
+  role         Role     @default(PLAYER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  teamMemberships    TeamMember[]
+  captainedTeams     Team[]       @relation("TeamCaptain")
+  matchStats         MatchStat[]
+  createdTournaments Tournament[] @relation("TournamentCreator")
+
+  @@index([email])
+  @@index([gamertag])
+}
+
+model Team {
+  id        String   @id @default(cuid())
+  name      String
+  logo      String?
+  captainId String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  captain     User                    @relation("TeamCaptain", fields: [captainId], references: [id])
+  members     TeamMember[]
+  tournaments TournamentParticipant[]
+  homeMatches Match[]                 @relation("HomeTeam")
+  awayMatches Match[]                 @relation("AwayTeam")
+  wonMatches  Match[]                 @relation("MatchWinner")
+
+  @@index([captainId])
+}
+
+model TeamMember {
+  id       String   @id @default(cuid())
+  teamId   String
+  userId   String
+  joinedAt DateTime @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@index([userId])
+}
+
+model Tournament {
+  id          String           @id @default(cuid())
+  name        String
+  description String?
+  rules       String?
+  type        TournamentType
+  status      TournamentStatus @default(DRAFT)
+  minPlayers  Int              @default(2)
+  maxPlayers  Int              @default(32)
+  startDate   DateTime?
+  endDate     DateTime?
+  createdById String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  // Relations
+  createdBy    User?                   @relation("TournamentCreator", fields: [createdById], references: [id])
+  participants TournamentParticipant[]
+  matches      Match[]
+
+  @@index([status])
+  @@index([createdById])
+}
+
+model TournamentParticipant {
+  id           String   @id @default(cuid())
+  tournamentId String
+  teamId       String
+  seed         Int?
+  rank         Int?
+  registeredAt DateTime @default(now())
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  team       Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([tournamentId, teamId])
+  @@index([tournamentId])
+}
+
+model Match {
+  id           String @id @default(cuid())
+  tournamentId String
+  round        Int
+  matchNumber  Int
+
+  homeTeamId String?
+  awayTeamId String?
+  winnerId   String?
+
+  homeScore Int?
+  awayScore Int?
+
+  status      MatchStatus @default(SCHEDULED)
+  evidenceUrl String?
+  playedAt    DateTime?
+
+  // Bracket linking: the match that the winner advances to
+  nextMatchId String?
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  homeTeam   Team?      @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeam   Team?      @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  winner     Team?      @relation("MatchWinner", fields: [winnerId], references: [id])
+
+  stats MatchStat[]
+
+  @@index([tournamentId, round])
+  @@index([nextMatchId])
+}
+
+model MatchStat {
+  id      String @id @default(cuid())
+  matchId String
+  userId  String
+
+  goals         Int     @default(0)
+  assists       Int     @default(0)
+  yellowCards   Int     @default(0)
+  redCards      Int     @default(0)
+  manOfTheMatch Boolean @default(false)
+  possession    Int?
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, userId])
+  @@index([userId])
+}
